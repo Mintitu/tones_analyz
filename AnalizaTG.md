@@ -1,31 +1,31 @@
-📈 *Raport* – `2026.12.01 09:00`
-📊 *P&L Total* `-20.74%`
+📈 *Raport* – `2026.12.02 15:40`
+📊 *P&L Total* `-20.90%`
 ━━━━━━━━━━━━━━━━━━━━━━
-*🟢45 REFI 8.48$ -30.2% (Discount Mediu)*
-`TP14.8$ Gap-26% EV- ROIC- RSI42 PE7.1 FwdPE4.4`
-*🟢48 DX 10.01$ -26.0% (Discount Mediu)*
-`TP12.6$ Gap-23% EV- ROIC- RSI37 PE37.1 FwdPE6.0`
-*🟢67 SCM 6.34$ -27.0% (Supravândut Mediu)*
-`TP9.6$ Gap-47% EV- ROIC- RSI27 PE11.1 FwdPE6.2`
-*🟢60 CAG 14.79$ -8.3% (Discount Mediu)*
-`TP13.7$ Gap-24% EV8.7x ROIC- RSI44 PE- FwdPE9.9`
-*🟧60 AVGO 324.30$ -7.9% (Corecție Mică)*
-`TP522.2$ Gap-34% EV30.3x ROIC- RSI51 PE41.4 FwdPE16.8`
-*🟢60 NVDA 152.55$ -8.7% (Discount Mare)*
-`TP242.3$ Gap-37% EV14.9x ROIC- RSI39 PE16.6 FwdPE9.2`
-*🟢43 ARR 11.58$ -33.7% (Discount Mediu)*
-`TP15.1$ Gap-30% EV- ROIC- RSI37 PE231.6 FwdPE4.1`
-*🟢64 KGS 43.72$ -2.2% (Discount Mediu)*
-`TP72.5$ Gap-43% EV9.2x ROIC- RSI49 PE24.4 FwdPE15.1`
-*🟢50 ARE 43.08$ -23.4% (Discount Mediu)*
-`TP47.1$ Gap-25% EV14.0x ROIC- RSI36 PE- FwdPE-45.8`
-*🟢80 AGNC 8.01$ -7.9% (Supravândut Mediu)*
-`TP9.5$ Gap-26% EV- ROIC- RSI31 PE400.5 FwdPE5.5`
-*🟢51 QYLD 16.62$ +2.5% (Stabil / Mic)*
-`TP- Gap-10% EV- ROIC- RSI38 PE26.5 FwdPE-`
-*🟢67 TOYO 3.57$ -27.3% (Supravândut Mare)*
-`TP14.0$ Gap-80% EV1.5x ROIC- RSI19 PE2.1 FwdPE0.9`
-*🟢65 SPCX 137.92$ +0.1% (Discount Mediu)*
-`TP255.2$ Gap-39% EV155.3x ROIC- RSI46 PE574.7 FwdPE47.3`
-*🟢64 PFLT 6.52$ -2.7% (Discount Mediu)*
-`TP9.2$ Gap-24% EV- ROIC- RSI41 PE13.6 FwdPE6.2`
+*🟢44 REFI 8.32$ -31.5% (Discount Mediu)*
+`TP14.8$ Gap-27% EV- ROIC- RSI37 PE7.2 FwdPE4.3`
+*🟢48 DX 10.02$ -25.9% (Discount Mediu)*
+`TP12.6$ Gap-23% EV- ROIC- RSI44 PE35.8 FwdPE6.1`
+*🟢66 SCM 6.21$ -28.5% (Supravândut Mediu)*
+`TP9.6$ Gap-48% EV- ROIC- RSI35 PE11.1 FwdPE6.1`
+*🟢59 CAG 14.57$ -9.6% (Discount Mediu)*
+`TP13.7$ Gap-25% EV8.6x ROIC- RSI47 PE- FwdPE9.8`
+*🟢63 AVGO 336.86$ -4.3% (Discount Mediu)*
+`TP521.0$ Gap-32% EV31.9x ROIC- RSI48 PE43.0 FwdPE17.4`
+*🟢59 NVDA 150.74$ -9.7% (Discount Mare)*
+`TP239.1$ Gap-38% EV15.3x ROIC- RSI40 PE15.8 FwdPE9.1`
+*🟢44 ARR 11.75$ -32.7% (Discount Mediu)*
+`TP15.1$ Gap-29% EV- ROIC- RSI48 PE235.0 FwdPE4.1`
+*🟡70 KGS 48.56$ +8.6% (Neutru)*
+`TP72.5$ Gap-36% EV9.5x ROIC- RSI66 PE27.1 FwdPE16.8`
+*🟢66 ARE 40.15$ -28.6% (Supravândut Mediu)*
+`TP47.1$ Gap-30% EV14.1x ROIC- RSI31 PE- FwdPE-42.7`
+*🟢60 AGNC 7.94$ -8.7% (Discount Mediu)*
+`TP9.5$ Gap-26% EV- ROIC- RSI38 PE397.0 FwdPE5.5`
+*🟢71 QYLD 16.68$ +2.9% (Stabil / Mic)*
+`TP- Gap-9% EV- ROIC- RSI34 PE26.6 FwdPE-`
+*🟢65 TOYO 3.40$ -30.8% (Supravândut Mare)*
+`TP14.0$ Gap-80% EV1.5x ROIC- RSI18 PE1.9 FwdPE0.8`
+*🟢65 SPCX 137.31$ -0.3% (Discount Mediu)*
+`TP255.2$ Gap-39% EV154.8x ROIC- RSI48 PE572.1 FwdPE47.1`
+*🟢64 PFLT 6.55$ -2.2% (Discount Mediu)*
+`TP9.2$ Gap-24% EV- ROIC- RSI44 PE13.6 FwdPE6.3`
