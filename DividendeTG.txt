@@ -1,22 +1,23 @@
 📊 Dividende aferente anului 2026
 
 💰 Summary General:
-• Brute: $12,496.26
-• Impozite: $-1,961.27
-• Nete: $10,534.99
-• Capital Realizat: $6,234.30
+• Brute: $13,077.01
+• Impozite: $-2,023.25
+• Nete: $11,053.76
+• Capital Realizat: $6,597.31
 
 🏢 Top Încasări per Companie:
 🥇 REFI.US: $4,080.54
-🥈 DX.US: $3,073.09
+🥈 DX.US: $3,447.09
 🥉 SCM.US: $1,225.94
-🏅 APLE.US: $999.52
-🔹 ARR.US: $871.20
+🏅 ARR.US: $1,016.64
+🔹 APLE.US: $999.52
 🔹 ARCC.US: $825.36
 🔹 CAG.US: $656.25
 🔹 NLY.US: $276.50
 🔹 ARE.US: $216.00
 🔹 MO.US: $106.00
+🔹 KGS.US: $61.20
 🔹 AVGO.US: $35.01
 🔹 QYLD.UK: $33.94
 🔹 PEP.US: $29.60
@@ -25,4 +26,4 @@
 🔹 CVX.US: $17.80
 🔹 MU.US: $0.45
 🔹 PK.US: $0.25
-🔹 PFLT.US: $0.11
+🔹 PFLT.US: $0.22
