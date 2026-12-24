@@ -1,11 +1,12 @@
 """
-Alerta zilnica S&P 500: scaderi mari pe un ticker, in sedinte de bursa (nu in zile calendaristice).
-
+Alerta zilnica S&P 500: Scaderi Mari pe un ticker, in sedinte de bursa (nu in zile calendaristice) dar si oportunitati pentru swing
 - "24h"  = inchiderea de azi fata de inchiderea sedintei anterioare.
 - "48h"  = inchiderea de azi fata de inchiderea de acum 2 sedinte.
+Gaseste companii profitabile cu "RSI divergent <30%" 
+EPS grow Next Year > EPS grow This Year
+Profit margin >0
 Weekendul si sarbatorile nu sunt sedinte, deci luni "48h" = joi -> luni (vinerea e cuplata cu lunea).
-
-Trimite mesaj pe Telegram DOAR daca gaseste ceva. Daca nu gaseste nimic, nu trimite nimic.
+Trimite mesaj pe Telegram daca gaseste ceva.
 """
 import html
 import os
