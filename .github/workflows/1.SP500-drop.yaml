@@ -4,7 +4,7 @@ on:
   schedule:
     # Luni-Vineri la 21:30 UTC = dupa inchiderea bursei SUA si vara (20:00 UTC) si iarna (21:00 UTC)
     - cron: '30 21 * * 1-5'
-  workflow_dispatch:         # test manual: Actions > 1 Daily Portofolio > Run workflow
+  workflow_dispatch:         # test manual: Actions > 1 SP500 Daily Drop > Run workflow (sau /drop din Telegram)
 
 permissions:
   contents: read
@@ -12,7 +12,7 @@ permissions:
 jobs:
   Compilez:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout repository
@@ -30,11 +30,15 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # --- scaderi mari ---
           DROP_24H: '7'          # scadere mai mare de 7% fata de sedinta anterioara
           DROP_48H: '14'         # scadere mai mare de 14% fata de acum 2 sedinte
           WATCH_24H: '5'         # semnal suplimentar: scadere mai mare de 5% pe ultima sesiune
-          ONLY_PROFITABLE: '1'   # doar companii pe profit (net income > 0 sau P/E > 0); 0 = toate
-          SEND_IF_NONE: '0'      # 1 = mesaj scurt si cand nu se gaseste nimic
+          ONLY_PROFITABLE: '1'   # scaderi: doar companii pe profit (net income > 0 sau P/E > 0); 0 = toate
+          # --- oportunitati swing ---
+          FIND_OPPORTUNITIES: '1'  # 1 = cauta si companii cu RSI < 30 + EPS next year > this year + marja > 0
+          RSI_OVERSOLD: '30'
+          SEND_IF_NONE: ${{ github.event_name == 'schedule' && '0' || '1' }}   # rularea manuala (si /drop) raspunde mereu
           # La pornire manuala verifica ultima sedinta disponibila, chiar daca azi bursa e inchisa
           ONLY_IF_SESSION_TODAY: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: python 1.SP500-drop.py
