@@ -1,12 +1,18 @@
 """
-Alerta zilnica S&P 500: Scaderi Mari pe un ticker, in sedinte de bursa (nu in zile calendaristice) dar si oportunitati pentru swing
-- "24h"  = inchiderea de azi fata de inchiderea sedintei anterioare.
-- "48h"  = inchiderea de azi fata de inchiderea de acum 2 sedinte.
-Gaseste companii profitabile cu "RSI divergent <30%" 
-EPS grow Next Year > EPS grow This Year
-Profit margin >0
-Weekendul si sarbatorile nu sunt sedinte, deci luni "48h" = joi -> luni (vinerea e cuplata cu lunea).
-Trimite mesaj pe Telegram daca gaseste ceva.
+Alerta zilnica S&P 500, in sedinte de bursa (nu in zile calendaristice), cu doua parti intr-un singur mesaj Telegram:
+
+1) SCADERI MARI pe un ticker
+   - "24h" = inchiderea de azi fata de inchiderea sedintei anterioare.
+   - "48h" = inchiderea de azi fata de inchiderea de acum 2 sedinte.
+   Weekendul si sarbatorile nu sunt sedinte, deci luni "48h" = joi -> luni (vinerea e cuplata cu lunea).
+
+2) OPORTUNITATI PENTRU SWING: companii profitabile care sunt supravandute
+   - RSI(14) sub 30
+   - EPS growth anul viitor > EPS growth anul curent (estimarile analistilor, de la Yahoo)
+   - Profit margin > 0
+   (+ marcaj "divergenta" daca pretul a facut un minim mai jos, dar RSI un minim mai sus)
+
+Trimite mesaj pe Telegram doar daca gaseste ceva.
 """
 import html
 import os
@@ -23,14 +29,19 @@ import yfinance as yf
 DROP_24H = float(os.getenv("DROP_24H", "7"))        # scadere mai mare de 7% fata de sedinta anterioara
 DROP_48H = float(os.getenv("DROP_48H", "14"))       # scadere mai mare de 14% fata de acum 2 sedinte
 WATCH_24H = float(os.getenv("WATCH_24H", "5"))      # semnal suplimentar: scadere mai mare de 5% pe ultima sesiune
-ONLY_PROFITABLE = os.getenv("ONLY_PROFITABLE", "1") == "1"   # doar companii pe profit (net income > 0 sau P/E > 0)
+ONLY_PROFITABLE = os.getenv("ONLY_PROFITABLE", "1") == "1"   # scaderi: doar companii pe profit (net income > 0 sau P/E > 0)
+FIND_OPPORTUNITIES = os.getenv("FIND_OPPORTUNITIES", "1") == "1"   # oportunitati swing (RSI < 30 + EPS + marja)
+RSI_OVERSOLD = float(os.getenv("RSI_OVERSOLD", "30"))
 SEND_IF_NONE = os.getenv("SEND_IF_NONE", "0") == "1"         # 1 = mesaj scurt si cand nu se gaseste nimic
-MAX_INFO_CHECKS = 80                                          # peste atatea alerte nu mai verific profitul (ar dura prea mult)
+MAX_INFO_CHECKS = 80                                          # scaderi: peste atatea alerte nu mai verific profitul
+MAX_OPP_CHECKS = 60                                           # oportunitati: verific fundamentalele primelor N (cele mai supravandute)
+OPP_MAX_LINES = 15                                            # maximum de oportunitati afisate in mesaj
 ONLY_IF_SESSION_TODAY = os.getenv("ONLY_IF_SESSION_TODAY", "1") == "1"   # 0 = ruleaza oricand (test manual)
 NOTIFY_ERRORS = os.getenv("NOTIFY_ERRORS", "1") == "1"                    # mesaj pe Telegram si la erori
 
 CSV_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/master/data/constituents.csv"
 DAYS_RO = ["Lun", "Mar", "Mie", "Joi", "Vin", "Sâm", "Dum"]
+MESSAGE_LIMIT = 3900                                          # Telegram: 4096 de caractere per mesaj
 
 
 def now_ny():
@@ -76,14 +87,15 @@ def get_constituents():
 
 
 def download(tickers, batch=100):
-    """Descarca inchiderile (ajustate si brute) in loturi; intoarce doua DataFrame-uri (date x ticker)."""
+    """Descarca inchiderile (ajustate si brute) in loturi; intoarce doua DataFrame-uri (date x ticker).
+    6 luni de istoric: suficient pentru RSI(14)."""
     adj_parts, raw_parts = [], []
     for i in range(0, len(tickers), batch):
         chunk = tickers[i:i + batch]
         data = None
         for attempt in range(2):
             try:
-                data = yf.download(chunk, period="14d", interval="1d", auto_adjust=False,
+                data = yf.download(chunk, period="6mo", interval="1d", auto_adjust=False,
                                    progress=False, threads=True)
                 if data is not None and not data.empty:
                     break
@@ -104,19 +116,49 @@ def download(tickers, batch=100):
     return adj, raw
 
 
-def is_profitable(ticker):
-    """True / False dupa regula: profit net pozitiv SAU P/E pozitiv. None daca datele nu pot fi aflate."""
+def rsi_frame(adj, period=14):
+    """RSI Wilder pentru toate tickerele (date x ticker)."""
+    delta = adj.diff()
+    gain = delta.clip(lower=0).ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+    loss = (-delta.clip(upper=0)).ewm(alpha=1 / period, adjust=False, min_periods=period).mean()
+    rsi = 100 - 100 / (1 + gain / loss)
+    return rsi.where(loss != 0, 100.0).where(gain.notna())
+
+
+def bullish_divergence(price, rsi):
+    """Pretul a facut un minim mai jos in ultimele 10 sedinte decat in cele 10 dinainte, dar RSI un minim mai sus."""
+    p, r = price.dropna(), rsi.dropna()
+    if len(p) < 25 or len(r) < 25:
+        return False
+    return bool(p.iloc[-10:].min() < p.iloc[-20:-10].min() and r.iloc[-10:].min() > r.iloc[-20:-10].min())
+
+
+def num(v):
     try:
-        info = yf.Ticker(ticker).info or {}
-    except Exception:
+        f = float(v)
+        return None if pd.isna(f) else f
+    except (TypeError, ValueError):
         return None
 
-    def num(v):
-        try:
-            return float(v)
-        except (TypeError, ValueError):
-            return None
 
+_INFO = {}
+
+
+def get_info(ticker):
+    """info de la Yahoo, o singura data per ticker (None daca nu se poate)."""
+    if ticker not in _INFO:
+        try:
+            _INFO[ticker] = yf.Ticker(ticker).info or {}
+        except Exception:
+            _INFO[ticker] = None
+    return _INFO[ticker]
+
+
+def is_profitable(ticker):
+    """True / False dupa regula: profit net pozitiv SAU P/E pozitiv. None daca datele nu pot fi aflate."""
+    info = get_info(ticker)
+    if info is None:
+        return None
     net_income = num(info.get("netIncomeToCommon", info.get("netIncome")))
     pe = num(info.get("trailingPE"))
     if net_income is None and pe is None:
@@ -124,8 +166,41 @@ def is_profitable(ticker):
     return bool((net_income is not None and net_income > 0) or (pe is not None and pe > 0))
 
 
+def eps_growth(ticker):
+    """(crestere EPS anul curent %, crestere EPS anul viitor %) din estimarile analistilor; (None, None) daca lipsesc."""
+    try:
+        obj = yf.Ticker(ticker)
+        est = obj.earnings_estimate                       # linii: 0q, +1q, 0y, +1y; coloana 'growth' (fractie)
+        if est is not None and not est.empty:
+            g0, g1 = num(est.loc["0y", "growth"]), num(est.loc["+1y", "growth"])
+            if g0 is not None and g1 is not None:
+                return g0 * 100, g1 * 100
+        ge = obj.growth_estimates                         # rezerva: coloana are numele tickerului
+        if ge is not None and not ge.empty:
+            col = ticker if ticker in ge.columns else ge.columns[0]
+            g0, g1 = num(ge.loc["0y", col]), num(ge.loc["+1y", col])
+            if g0 is not None and g1 is not None:
+                return g0 * 100, g1 * 100
+    except Exception:
+        pass
+    return None, None
+
+
 def fmt_day(ts):
     return f"{DAYS_RO[ts.weekday()]} {ts.date()}"
+
+
+def fit(header, lines, limit):
+    """Header + cate linii incap in 'limit' caractere; restul e doar numarat."""
+    text, shown = header, 0
+    for line in lines:
+        if len(text) + len(line) + 1 > limit:
+            break
+        text += "\n" + line
+        shown += 1
+    if shown < len(lines):
+        text += f"\n… și încă {len(lines) - shown} (lista completă în logul rulării din GitHub Actions)."
+    return text, shown
 
 
 def main():
@@ -160,89 +235,125 @@ def main():
     watch = valid & (pct24 < -WATCH_24H) & ~strong                    # semnal suplimentar (5% pe ultima sesiune)
     hit = strong | watch
 
-    def none_found():
-        print("Nicio actiune nu a depasit pragurile." + ("" if SEND_IF_NONE else " Nu trimit nimic."))
-        if SEND_IF_NONE and not send_telegram(
-                f"✅ S&amp;P 500 ({fmt_day(d0)}): nicio acțiune nu a depășit pragurile "
-                f"(24h &lt; -{WATCH_24H:g}%/-{DROP_24H:g}%, 48h &lt; -{DROP_48H:g}%)."):
-            fail("trimiterea mesajului pe Telegram a esuat.")
-
-    if not hit.any():
-        none_found()
-        return
-
-    # Ordine: intai semnalele mari (cea mai mare scadere prima), apoi cele de 5%
-    worst = pd.concat([pct24[hit], pct48[hit]], axis=1).min(axis=1)
-    order = list(worst[strong[hit]].sort_values().index) + list(worst[watch[hit]].sort_values().index)
-
-    # Filtru de profitabilitate (doar pentru firmele care au intrat in alerta)
-    excluded = []
-    unknown = set()
-    filter_applied = False
-    if ONLY_PROFITABLE:
-        if len(order) > MAX_INFO_CHECKS:
-            print(f"{len(order)} alerte: prea multe pentru verificarea profitului; le afisez nefiltrate.")
-        else:
-            filter_applied = True
-            kept = []
-            for t in order:
-                prof = is_profitable(t)
-                if prof is False:
-                    excluded.append(t)
-                    continue
-                if prof is None:
-                    unknown.add(t)
-                kept.append(t)
-            order = kept
-
+    # ------------------------------------------------------------------ 1) scaderi mari
+    order, excluded, unknown, filter_applied = [], [], set(), False
+    if hit.any():
+        worst = pd.concat([pct24[hit], pct48[hit]], axis=1).min(axis=1)
+        order = list(worst[strong[hit]].sort_values().index) + list(worst[watch[hit]].sort_values().index)
+        if ONLY_PROFITABLE:
+            if len(order) > MAX_INFO_CHECKS:
+                print(f"{len(order)} alerte: prea multe pentru verificarea profitului; le afisez nefiltrate.")
+            else:
+                filter_applied = True
+                kept = []
+                for t in order:
+                    prof = is_profitable(t)
+                    if prof is False:
+                        excluded.append(t)
+                        continue
+                    if prof is None:
+                        unknown.add(t)
+                    kept.append(t)
+                order = kept
     if excluded:
         print("Excluse (fara profit): " + ", ".join(excluded))
-    if not order:
-        none_found()
+
+    # ------------------------------------------------------------------ 2) oportunitati swing
+    opps, opps_no_eps, opp_rejected = [], [], {"marja": [], "eps": []}
+    rsi_last = None
+    if FIND_OPPORTUNITIES:
+        rsi_all = rsi_frame(adj)
+        rsi_last = rsi_all.iloc[-1]
+        cand = rsi_last[valid & (rsi_last < RSI_OVERSOLD)].sort_values()     # cele mai supravandute primele
+        print(f"RSI(14) < {RSI_OVERSOLD:g}: {len(cand)} companii.")
+        if len(cand) > MAX_OPP_CHECKS:
+            print(f"Verific fundamentalele primelor {MAX_OPP_CHECKS} (cele mai supravandute).")
+        for t in list(cand.index)[:MAX_OPP_CHECKS]:
+            info = get_info(t) or {}
+            margin = num(info.get("profitMargins"))
+            if margin is None or margin <= 0:
+                opp_rejected["marja"].append(t)                 # fara marja de profit pozitiva (sau necunoscuta)
+                continue
+            g0, g1 = eps_growth(t)
+            if g0 is None or g1 is None:
+                opps_no_eps.append(t)
+                continue
+            if not g1 > g0:
+                opp_rejected["eps"].append(t)
+                continue
+            opps.append({"t": t, "rsi": float(rsi_last[t]), "g0": g0, "g1": g1, "margin": margin,
+                         "div": bullish_divergence(adj[t], rsi_all[t])})
+        print(f"Oportunitati: {len(opps)}; fara estimari EPS: {len(opps_no_eps)}; "
+              f"respinse - marja: {len(opp_rejected['marja'])}, EPS: {len(opp_rejected['eps'])}.")
+    opp_set = {o["t"] for o in opps}
+
+    if not order and not opps and not opps_no_eps:
+        print("Nicio actiune nu a depasit pragurile." + ("" if SEND_IF_NONE else " Nu trimit nimic."))
+        if SEND_IF_NONE and not send_telegram(
+                f"✅ S&amp;P 500 ({fmt_day(d0)}): nicio scădere mare (24h &lt; -{WATCH_24H:g}%/-{DROP_24H:g}%, "
+                f"48h &lt; -{DROP_48H:g}%) și nicio oportunitate swing (RSI &lt; {RSI_OVERSOLD:g})."):
+            fail("trimiterea mesajului pe Telegram a esuat.")
         return
 
-    n_strong = sum(1 for t in order if strong[t])
-    n_watch = len(order) - n_strong
-    header = (f"📉 <b>ALERTĂ S&amp;P 500</b>{' (doar companii pe profit)' if filter_applied else ''} - "
-              f"{len(order)} acțiuni: 🔴 {n_strong} mari, 🟠 {n_watch} la peste {WATCH_24H:g}%\n"
-              f"Sesiune: {fmt_day(d0)}. 24h = față de {fmt_day(d1)}; 48h = față de {fmt_day(d2)}.\n"
-              f"🔴 = 24h &lt; -{DROP_24H:g}% sau 48h &lt; -{DROP_48H:g}%; 🟠 = 24h &lt; -{WATCH_24H:g}% (⚠️ = prag depășit)\n")
-    if excluded:
-        header += f"{len(excluded)} {'firmă' if len(excluded) == 1 else 'firme'} fără profit {'exclusă' if len(excluded) == 1 else 'excluse'}.\n"
-    if ONLY_PROFITABLE and not filter_applied:
-        header += "Filtrul de profit nu s-a aplicat (prea multe alerte).\n"
+    # ------------------------------------------------------------------ mesajul (un singur mesaj, doua sectiuni)
+    opp_text = ""
+    if opps or opps_no_eps:
+        opp_lines = []
+        for o in sorted(opps, key=lambda x: x["rsi"]):
+            name = names[o["t"]] if len(names[o["t"]]) <= 22 else names[o["t"]][:21] + "…"
+            opp_lines.append(f"🎯 <b>{html.escape(o['t'])}</b> {html.escape(name)} | ${raw.loc[d0, o['t']]:.2f} | "
+                             f"RSI {o['rsi']:.0f} | EPS {o['g0']:+.0f}% → {o['g1']:+.0f}% | marjă {o['margin'] * 100:.0f}%"
+                             f"{' | 📐 divergență' if o['div'] else ''}")
+        opp_header = (f"🎯 <b>OPORTUNITĂȚI SWING</b> - {len(opps)} {'companie' if len(opps) == 1 else 'companii'}: RSI(14) &lt; {RSI_OVERSOLD:g}, "
+                      f"marjă de profit &gt; 0, creștere EPS anul viitor &gt; anul curent "
+                      f"(📐 = divergență bullish)")
+        opp_text, _ = fit(opp_header, opp_lines[:OPP_MAX_LINES], MESSAGE_LIMIT - 300)
+        if len(opp_lines) > OPP_MAX_LINES:
+            opp_text += f"\n… și încă {len(opp_lines) - OPP_MAX_LINES}."
+        if not opps:
+            opp_text = opp_header.split(" - ")[0] + f" - nicio companie nu îndeplinește toate cele 3 criterii azi."
+        if opps_no_eps:
+            opp_text += (f"\n❔ RSI &lt; {RSI_OVERSOLD:g} și marjă &gt; 0, dar estimări EPS indisponibile: "
+                         f"{', '.join(html.escape(t) for t in opps_no_eps[:12])}")
 
-    lines = []
-    for t in order:
-        w24 = "⚠️" if pct24[t] < -min(DROP_24H, WATCH_24H) else ""
-        w48 = "⚠️" if pct48[t] < -DROP_48H else ""
-        name = names[t] if len(names[t]) <= 22 else names[t][:21] + "…"
-        dot = "🔴" if strong[t] else "🟠"
-        unk = " ❔profit" if t in unknown else ""
-        lines.append(f"{dot} <b>{html.escape(t)}</b> {html.escape(name)} | ${raw.loc[d0, t]:.2f} | "
-                     f"24h {pct24[t]:.1f}%{w24} | 48h {pct48[t]:.1f}%{w48}{unk}")
+    drop_text = ""
+    if order:
+        n_strong = sum(1 for t in order if strong[t])
+        n_watch = len(order) - n_strong
+        drop_header = (f"📉 <b>ALERTĂ S&amp;P 500</b>{' (doar companii pe profit)' if filter_applied else ''} - "
+                       f"{len(order)} acțiuni: 🔴 {n_strong} mari, 🟠 {n_watch} la peste {WATCH_24H:g}%\n"
+                       f"Sesiune: {fmt_day(d0)}. 24h = față de {fmt_day(d1)}; 48h = față de {fmt_day(d2)}.\n"
+                       f"🔴 = 24h &lt; -{DROP_24H:g}% sau 48h &lt; -{DROP_48H:g}%; 🟠 = 24h &lt; -{WATCH_24H:g}% "
+                       f"(⚠️ = prag depășit)")
+        if excluded:
+            drop_header += (f"\n{len(excluded)} {'firmă' if len(excluded) == 1 else 'firme'} fără profit "
+                            f"{'exclusă' if len(excluded) == 1 else 'excluse'}.")
+        if ONLY_PROFITABLE and not filter_applied:
+            drop_header += "\nFiltrul de profit nu s-a aplicat (prea multe alerte)."
+        lines = []
+        for t in order:
+            w24 = "⚠️" if pct24[t] < -min(DROP_24H, WATCH_24H) else ""
+            w48 = "⚠️" if pct48[t] < -DROP_48H else ""
+            name = names[t] if len(names[t]) <= 22 else names[t][:21] + "…"
+            dot = "🔴" if strong[t] else "🟠"
+            unk = " ❔profit" if t in unknown else ""
+            swing = " 🎯" if t in opp_set else ""
+            lines.append(f"{dot} <b>{html.escape(t)}</b> {html.escape(name)} | ${raw.loc[d0, t]:.2f} | "
+                         f"24h {pct24[t]:.1f}%{w24} | 48h {pct48[t]:.1f}%{w48}{unk}{swing}")
+        print("\n".join(lines))
+        budget = MESSAGE_LIMIT - (len(opp_text) + 2 if opp_text else 0) - 120
+        drop_text, shown = fit(drop_header, lines, budget)
+        if unknown:
+            drop_text += "\n❔profit = nu s-a putut verifica profitabilitatea (date indisponibile)."
+        if opp_set & set(order):
+            drop_text += "\n🎯 = apare și la oportunități swing."
+        print(f"Scaderi: {shown} din {len(lines)} afisate in mesaj.")
 
-    # Jurnalul din GitHub Actions contine lista completa
-    print("\n".join(lines))
-
-    # UN SINGUR mesaj Telegram (limita 4096 de caractere); daca nu incap toate, restul e doar numarat.
-    limit = 3900
-    message = header
-    shown = 0
-    for line in lines:
-        if len(message) + len(line) + 1 > limit:
-            break
-        message += "\n" + line
-        shown += 1
-    rest = len(lines) - shown
-    if rest:
-        message += f"\n… și încă {rest} acțiuni (lista completă în logul rulării din GitHub Actions)."
-    if unknown:
-        message += "\n❔profit = nu s-a putut verifica profitabilitatea (date indisponibile)."
-
+    message = "\n\n".join(x for x in (drop_text, opp_text) if x)
+    print(message)
     if not send_telegram(message):
         fail("alerta a fost găsită, dar trimiterea pe Telegram a eșuat.")
-    print(f"Alerta trimisa pe Telegram: un singur mesaj, {shown} din {len(lines)} companii afisate.")
+    print("Alerta trimisa pe Telegram: un singur mesaj.")
 
 
 if __name__ == "__main__":
