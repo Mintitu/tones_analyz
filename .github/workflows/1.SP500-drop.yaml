@@ -30,14 +30,17 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}   # limite mai mari la descarcarea listei S&P 500 de pe GitHub
           # --- scaderi mari ---
           DROP_24H: '7'          # scadere mai mare de 7% fata de sedinta anterioara
           DROP_48H: '14'         # scadere mai mare de 14% fata de acum 2 sedinte
+          DROP_72H: '21'         # scadere mai mare de 21% fata de acum 3 sedinte
           WATCH_24H: '5'         # semnal suplimentar: scadere mai mare de 5% pe ultima sesiune
           ONLY_PROFITABLE: '1'   # scaderi: doar companii pe profit (net income > 0 sau P/E > 0); 0 = toate
-          # --- oportunitati swing ---
-          FIND_OPPORTUNITIES: '1'  # 1 = cauta si companii cu RSI < 30 + EPS next year > this year + marja > 0
+          # --- oportunitati swing: RSI < 30 + EMA15 > SMA15 + marja > 0 + regula EPS ---
+          FIND_OPPORTUNITIES: '1'
           RSI_OVERSOLD: '30'
+          EPS_RULE: 'this_gt_next'   # this_gt_next = EPS growth anul curent > anul viitor | next_gt_this = invers
           SEND_IF_NONE: ${{ github.event_name == 'schedule' && '0' || '1' }}   # rularea manuala (si /drop) raspunde mereu
           # La pornire manuala verifica ultima sedinta disponibila, chiar daca azi bursa e inchisa
           ONLY_IF_SESSION_TODAY: ${{ github.event_name == 'schedule' && '1' || '0' }}
