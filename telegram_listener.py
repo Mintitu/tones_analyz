@@ -9,7 +9,7 @@ app = Flask(__name__)
 
 GITHUB_USER = "Mintitu"
 REPO_NAME = "tones_analyz"
-EMAIL_IMPLICIT = "pining78@yahoo.com"
+EMAIL_IMPLICIT = "george.tones@yahoo.com"
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 
 # comanda Telegram -> workflow GitHub.
@@ -17,23 +17,24 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 #             caut in lista de workflow-uri unul al carui nume de fisier contine cuvantul.
 COMMANDS = {
     "signals":   {"files": ["1-Signals.yaml", "1-Signals.yml"], "keyword": "signals",
-                  "desc": "Semnale swing azi (/signals backtest, /signals all)"},
+                  "desc": "Semnale Swing (cu backtest,cu all)"},
     "analiza":   {"files": ["1.Analiza.yaml", "1.Analiza.yml"], "keyword": "analiza",
-                  "desc": "Analiza portofoliului"},
+                  "desc": "Analiza Portofoliului"},
     "drop": {"files": ["1.SP500-drop.yml", "1.SP500-drop.yaml"], "keyword": "drop",
-                  "desc": "Scaderi Mari S&P500 (/signals backtest, /signals all)"},
+                  "desc": "Scaderi Mari S&P500 (/drop backtest, /drop all)"},
     "week":      {"files": ["2.Weekly.yaml", "2.Weekly.yml"], "keyword": "weekly",
                   "desc": "Raport Saptamanal"},
     "dividende": {"files": ["3.Dividende.yaml", "3.Dividende.yml"], "keyword": "dividende",
                   "desc": "Raport Dividende"},
     "capital":   {"files": ["4.CapitalGain.yaml", "4.CapitalGain.yml"], "keyword": "capitalgain",
-                  "desc": "Raport capital gain"},
+                  "desc": "Raport Capital Gain"},
     "email":     {"files": ["trimite_email.yaml", "trimite_email.yml"], "keyword": "email",
                   "desc": "Trimite 3 fisiere pe email (/email adresa)"},
 }
 ALIASES = {"weekly": "week", "dividend": "dividende", "gain": "capital", "capitalgain": "capital",
            "capital_gain": "capital"}
 SIGNALS_MODES = {"": "scan", "scan": "scan", "backtest": "backtest", "all": "both", "toate": "both", "both": "both"}
+DROP_MODES = {"": "scan", "scan": "scan", "backtest": "backtest", "all": "both", "toate": "both", "both": "both"}
 
 GH_PAT = os.environ.get("GH_PAT", "").strip()
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -90,7 +91,7 @@ def _headers():
 
 
 def trigger_workflow(workflow, inputs=None):
-    """workflow = nume de fisier (ex. 1-Signals.yaml) sau id numeric."""
+    """workflow = nume de fisier (ex. 1-Signals.yml) sau id numeric."""
     url = f"https://api.github.com/repos/{GITHUB_USER}/{REPO_NAME}/actions/workflows/{workflow}/dispatches"
     body = {"ref": "main"}
     if inputs:
@@ -110,7 +111,7 @@ def finish(chat_id, res, ok_text):
     else:
         extra = ""
         if res.status_code == 422:
-            extra = "\n(Probabil workflow-ul nu are 'workflow_dispatch:' in fisierul .yaml.)"
+            extra = "\n(Probabil workflow-ul nu are 'workflow_dispatch:' in fisierul .yml.)"
         send_telegram_message(chat_id, f"Eroare GitHub {res.status_code}: {res.text[:300]}{extra}")
 
 
