@@ -4,17 +4,19 @@ Alerta zilnica S&P 500, in sedinte de bursa (nu in zile calendaristice), cu doua
 1) SCADERI MARI pe un ticker
    - "24h" = inchiderea de azi fata de inchiderea sedintei anterioare.
    - "48h" = inchiderea de azi fata de inchiderea de acum 2 sedinte.
+   - "72h" = inchiderea de azi fata de inchiderea de acum 3 sedinte.
    Weekendul si sarbatorile nu sunt sedinte, deci luni "48h" = joi -> luni (vinerea e cuplata cu lunea).
 
-2) OPORTUNITATI PENTRU SWING: companii profitabile care sunt supravandute
-   - RSI(14) sub 30
-   - EPS growth anul viitor > EPS growth anul curent (estimarile analistilor, de la Yahoo)
+2) OPORTUNITATI PENTRU SWING: companii profitabile care sunt supravandute dar cu intoarcere in sus
+   - RSI(14) sub 30 (+ marcaj "divergenta" daca pretul a facut un minim mai jos, dar RSI un minim mai sus)
+   - EMA15 > SMA15 (de cumparat)
+   - EPS growth anul curent > EPS growth anul viitor (estimarile analistilor, de la Yahoo); regula se poate inversa cu EPS_RULE
    - Profit margin > 0
-   (+ marcaj "divergenta" daca pretul a facut un minim mai jos, dar RSI un minim mai sus)
 
 Trimite mesaj pe Telegram doar daca gaseste ceva.
 """
 import html
+import io
 import os
 import sys
 import time
@@ -28,10 +30,13 @@ import yfinance as yf
 # Setari (se pot schimba din workflow, la env:)
 DROP_24H = float(os.getenv("DROP_24H", "7"))        # scadere mai mare de 7% fata de sedinta anterioara
 DROP_48H = float(os.getenv("DROP_48H", "14"))       # scadere mai mare de 14% fata de acum 2 sedinte
+DROP_72H = float(os.getenv("DROP_72H", "21"))       # scadere mai mare de 21% fata de acum 3 sedinte
 WATCH_24H = float(os.getenv("WATCH_24H", "5"))      # semnal suplimentar: scadere mai mare de 5% pe ultima sesiune
 ONLY_PROFITABLE = os.getenv("ONLY_PROFITABLE", "1") == "1"   # scaderi: doar companii pe profit (net income > 0 sau P/E > 0)
 FIND_OPPORTUNITIES = os.getenv("FIND_OPPORTUNITIES", "1") == "1"   # oportunitati swing (RSI < 30 + EPS + marja)
 RSI_OVERSOLD = float(os.getenv("RSI_OVERSOLD", "30"))
+# this_gt_next = EPS growth anul curent > anul viitor (cum ai scris); next_gt_this = invers (anul viitor > anul curent)
+EPS_RULE = os.getenv("EPS_RULE", "this_gt_next").strip().lower()
 SEND_IF_NONE = os.getenv("SEND_IF_NONE", "0") == "1"         # 1 = mesaj scurt si cand nu se gaseste nimic
 MAX_INFO_CHECKS = 80                                          # scaderi: peste atatea alerte nu mai verific profitul
 MAX_OPP_CHECKS = 60                                           # oportunitati: verific fundamentalele primelor N (cele mai supravandute)
@@ -39,7 +44,12 @@ OPP_MAX_LINES = 15                                            # maximum de oport
 ONLY_IF_SESSION_TODAY = os.getenv("ONLY_IF_SESSION_TODAY", "1") == "1"   # 0 = ruleaza oricand (test manual)
 NOTIFY_ERRORS = os.getenv("NOTIFY_ERRORS", "1") == "1"                    # mesaj pe Telegram si la erori
 
-CSV_URL = "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/master/data/constituents.csv"
+# Acelasi fisier de pe GitHub, pe trei rute (daca prima e blocata/limitata din Actions, merge una din celelalte)
+CSV_URLS = [
+    "https://raw.githubusercontent.com/datasets/s-and-p-500-companies/master/data/constituents.csv",
+    "https://github.com/datasets/s-and-p-500-companies/raw/master/data/constituents.csv",
+    "https://cdn.jsdelivr.net/gh/datasets/s-and-p-500-companies@master/data/constituents.csv",
+]
 DAYS_RO = ["Lun", "Mar", "Mie", "Joi", "Vin", "Sâm", "Dum"]
 MESSAGE_LIMIT = 3900                                          # Telegram: 4096 de caractere per mesaj
 
@@ -77,13 +87,31 @@ def fail(message):
 
 
 def get_constituents():
-    """Intoarce {ticker_yahoo: nume}, din fisierul CSV public de pe GitHub."""
-    try:
-        df = pd.read_csv(CSV_URL)
-        symbols, names = df["Symbol"].astype(str), df["Security"].astype(str)
-    except Exception:
-        fail("nu am putut prelua lista S&P 500 de pe GitHub.")
-    return {sym.strip().replace(".", "-"): nm.strip() for sym, nm in zip(symbols, names)}
+    """Intoarce {ticker_yahoo: nume}, din fisierul CSV de pe GitHub (3 rute, cate 2 incercari)."""
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    reasons = []
+    for url in CSV_URLS:
+        host = url.split("/")[2]
+        for attempt in range(2):
+            try:
+                headers = {"User-Agent": "sp500-drop-script"}
+                if token and "github" in host and "jsdelivr" not in host:
+                    headers["Authorization"] = f"Bearer {token}"     # limite mai mari pentru cereri autentificate
+                r = requests.get(url, headers=headers, timeout=30)
+                r.raise_for_status()
+                df = pd.read_csv(io.StringIO(r.text))
+                if {"Symbol", "Security"} <= set(df.columns) and len(df) > 400:
+                    print(f"Lista S&P 500 preluata de la {host} ({len(df)} companii).")
+                    return {str(sym).strip().replace(".", "-"): str(nm).strip()
+                            for sym, nm in zip(df["Symbol"], df["Security"])}
+                reasons.append(f"{host}: continut neasteptat")
+                break
+            except requests.HTTPError as e:
+                reasons.append(f"{host}: HTTP {e.response.status_code}")
+            except Exception as e:
+                reasons.append(f"{host}: {e.__class__.__name__}")
+            time.sleep(5)
+    fail("nu am putut prelua lista S&P 500 de pe GitHub (" + "; ".join(dict.fromkeys(reasons))[:300] + ").")
 
 
 def download(tickers, batch=100):
@@ -209,9 +237,9 @@ def main():
     print(f"Se analizeaza {len(tickers)} companii din S&P 500...")
     adj, raw = download(tickers)
 
-    if len(adj) < 3:
-        fail("mai putin de 3 sedinte in datele descarcate.")
-    d0, d1, d2 = adj.index[-1], adj.index[-2], adj.index[-3]
+    if len(adj) < 4:
+        fail("mai putin de 4 sedinte in datele descarcate.")
+    d0, d1, d2, d3 = adj.index[-1], adj.index[-2], adj.index[-3], adj.index[-4]
 
     if ONLY_IF_SESSION_TODAY:
         now = now_ny()
@@ -222,7 +250,7 @@ def main():
             print("Piata din SUA e inca deschisa; verificarea se face dupa inchidere. Nu verific nimic.")
             return
 
-    p0, p1, p2 = adj.loc[d0], adj.loc[d1], adj.loc[d2]
+    p0, p1, p2, p3 = adj.loc[d0], adj.loc[d1], adj.loc[d2], adj.loc[d3]
     valid = p0.notna() & p1.notna() & p2.notna()
     coverage = valid.sum() / len(tickers)
     print(f"Date valide pentru {valid.sum()}/{len(tickers)} tickere ({coverage:.0%}).")
@@ -231,14 +259,15 @@ def main():
 
     pct24 = (p0 / p1 - 1) * 100
     pct48 = (p0 / p2 - 1) * 100
-    strong = valid & ((pct24 < -DROP_24H) | (pct48 < -DROP_48H))      # semnal mare
+    pct72 = (p0 / p3 - 1) * 100                                       # NaN daca nu exista pret acum 3 sedinte
+    strong = valid & ((pct24 < -DROP_24H) | (pct48 < -DROP_48H) | (pct72 < -DROP_72H))      # semnal mare
     watch = valid & (pct24 < -WATCH_24H) & ~strong                    # semnal suplimentar (5% pe ultima sesiune)
     hit = strong | watch
 
     # ------------------------------------------------------------------ 1) scaderi mari
     order, excluded, unknown, filter_applied = [], [], set(), False
     if hit.any():
-        worst = pd.concat([pct24[hit], pct48[hit]], axis=1).min(axis=1)
+        worst = pd.concat([pct24[hit], pct48[hit], pct72[hit]], axis=1).min(axis=1)
         order = list(worst[strong[hit]].sort_values().index) + list(worst[watch[hit]].sort_values().index)
         if ONLY_PROFITABLE:
             if len(order) > MAX_INFO_CHECKS:
@@ -260,12 +289,15 @@ def main():
 
     # ------------------------------------------------------------------ 2) oportunitati swing
     opps, opps_no_eps, opp_rejected = [], [], {"marja": [], "eps": []}
-    rsi_last = None
+    funnel = ""
     if FIND_OPPORTUNITIES:
         rsi_all = rsi_frame(adj)
         rsi_last = rsi_all.iloc[-1]
-        cand = rsi_last[valid & (rsi_last < RSI_OVERSOLD)].sort_values()     # cele mai supravandute primele
-        print(f"RSI(14) < {RSI_OVERSOLD:g}: {len(cand)} companii.")
+        ema15 = adj.ewm(span=15, adjust=False).mean().iloc[-1]
+        sma15 = adj.rolling(15).mean().iloc[-1]
+        oversold = rsi_last[valid & (rsi_last < RSI_OVERSOLD)].sort_values()       # cele mai supravandute primele
+        cand = oversold[(ema15 > sma15)[oversold.index]]                           # EMA15 > SMA15 = intoarcere in sus
+        print(f"RSI(14) < {RSI_OVERSOLD:g}: {len(oversold)} companii; din care EMA15 > SMA15: {len(cand)}.")
         if len(cand) > MAX_OPP_CHECKS:
             print(f"Verific fundamentalele primelor {MAX_OPP_CHECKS} (cele mai supravandute).")
         for t in list(cand.index)[:MAX_OPP_CHECKS]:
@@ -278,11 +310,14 @@ def main():
             if g0 is None or g1 is None:
                 opps_no_eps.append(t)
                 continue
-            if not g1 > g0:
+            if not ((g0 > g1) if EPS_RULE == "this_gt_next" else (g1 > g0)):
                 opp_rejected["eps"].append(t)
                 continue
             opps.append({"t": t, "rsi": float(rsi_last[t]), "g0": g0, "g1": g1, "margin": margin,
                          "div": bullish_divergence(adj[t], rsi_all[t])})
+        checked = min(len(cand), MAX_OPP_CHECKS)
+        funnel = (f"RSI &lt; {RSI_OVERSOLD:g}: {len(oversold)} → EMA15 &gt; SMA15: {len(cand)} → "
+                  f"marjă &gt; 0: {checked - len(opp_rejected['marja'])} → EPS ok: {len(opps)}")
         print(f"Oportunitati: {len(opps)}; fara estimari EPS: {len(opps_no_eps)}; "
               f"respinse - marja: {len(opp_rejected['marja'])}, EPS: {len(opp_rejected['eps'])}.")
     opp_set = {o["t"] for o in opps}
@@ -291,7 +326,8 @@ def main():
         print("Nicio actiune nu a depasit pragurile." + ("" if SEND_IF_NONE else " Nu trimit nimic."))
         if SEND_IF_NONE and not send_telegram(
                 f"✅ S&amp;P 500 ({fmt_day(d0)}): nicio scădere mare (24h &lt; -{WATCH_24H:g}%/-{DROP_24H:g}%, "
-                f"48h &lt; -{DROP_48H:g}%) și nicio oportunitate swing (RSI &lt; {RSI_OVERSOLD:g})."):
+                f"48h &lt; -{DROP_48H:g}%, 72h &lt; -{DROP_72H:g}%) și nicio oportunitate swing."
+                + (f"\nFiltre oportunități: {funnel}" if funnel else "")):
             fail("trimiterea mesajului pe Telegram a esuat.")
         return
 
@@ -304,9 +340,10 @@ def main():
             opp_lines.append(f"🎯 <b>{html.escape(o['t'])}</b> {html.escape(name)} | ${raw.loc[d0, o['t']]:.2f} | "
                              f"RSI {o['rsi']:.0f} | EPS {o['g0']:+.0f}% → {o['g1']:+.0f}% | marjă {o['margin'] * 100:.0f}%"
                              f"{' | 📐 divergență' if o['div'] else ''}")
-        opp_header = (f"🎯 <b>OPORTUNITĂȚI SWING</b> - {len(opps)} {'companie' if len(opps) == 1 else 'companii'}: RSI(14) &lt; {RSI_OVERSOLD:g}, "
-                      f"marjă de profit &gt; 0, creștere EPS anul viitor &gt; anul curent "
-                      f"(📐 = divergență bullish)")
+        eps_txt = "anul curent &gt; anul viitor" if EPS_RULE == "this_gt_next" else "anul viitor &gt; anul curent"
+        opp_header = (f"🎯 <b>OPORTUNITĂȚI SWING</b> - {len(opps)} {'companie' if len(opps) == 1 else 'companii'}: "
+                      f"RSI(14) &lt; {RSI_OVERSOLD:g}, EMA15 &gt; SMA15, marjă de profit &gt; 0, "
+                      f"creștere EPS {eps_txt} (📐 = divergență bullish)")
         opp_text, _ = fit(opp_header, opp_lines[:OPP_MAX_LINES], MESSAGE_LIMIT - 300)
         if len(opp_lines) > OPP_MAX_LINES:
             opp_text += f"\n… și încă {len(opp_lines) - OPP_MAX_LINES}."
@@ -322,8 +359,10 @@ def main():
         n_watch = len(order) - n_strong
         drop_header = (f"📉 <b>ALERTĂ S&amp;P 500</b>{' (doar companii pe profit)' if filter_applied else ''} - "
                        f"{len(order)} acțiuni: 🔴 {n_strong} mari, 🟠 {n_watch} la peste {WATCH_24H:g}%\n"
-                       f"Sesiune: {fmt_day(d0)}. 24h = față de {fmt_day(d1)}; 48h = față de {fmt_day(d2)}.\n"
-                       f"🔴 = 24h &lt; -{DROP_24H:g}% sau 48h &lt; -{DROP_48H:g}%; 🟠 = 24h &lt; -{WATCH_24H:g}% "
+                       f"Sesiune: {fmt_day(d0)}. 24h = față de {fmt_day(d1)}; 48h = față de {fmt_day(d2)}; "
+                       f"72h = față de {fmt_day(d3)}.\n"
+                       f"🔴 = 24h &lt; -{DROP_24H:g}%, 48h &lt; -{DROP_48H:g}% sau 72h &lt; -{DROP_72H:g}%; "
+                       f"🟠 = 24h &lt; -{WATCH_24H:g}% "
                        f"(⚠️ = prag depășit)")
         if excluded:
             drop_header += (f"\n{len(excluded)} {'firmă' if len(excluded) == 1 else 'firme'} fără profit "
@@ -334,12 +373,13 @@ def main():
         for t in order:
             w24 = "⚠️" if pct24[t] < -min(DROP_24H, WATCH_24H) else ""
             w48 = "⚠️" if pct48[t] < -DROP_48H else ""
+            w72 = "⚠️" if pct72[t] < -DROP_72H else ""
             name = names[t] if len(names[t]) <= 22 else names[t][:21] + "…"
             dot = "🔴" if strong[t] else "🟠"
             unk = " ❔profit" if t in unknown else ""
             swing = " 🎯" if t in opp_set else ""
             lines.append(f"{dot} <b>{html.escape(t)}</b> {html.escape(name)} | ${raw.loc[d0, t]:.2f} | "
-                         f"24h {pct24[t]:.1f}%{w24} | 48h {pct48[t]:.1f}%{w48}{unk}{swing}")
+                         f"24h {pct24[t]:.1f}%{w24} | 48h {pct48[t]:.1f}%{w48} | 72h {pct72[t]:.1f}%{w72}{unk}{swing}")
         print("\n".join(lines))
         budget = MESSAGE_LIMIT - (len(opp_text) + 2 if opp_text else 0) - 120
         drop_text, shown = fit(drop_header, lines, budget)
