@@ -129,13 +129,24 @@ def run_command(chat_id, key, ok_text, inputs=None):
             send_telegram_message(chat_id, f"Nu gasesc workflow-ul pentru /{key} si nu pot lista workflow-urile "
                                            f"(verifica GH_PAT).")
             return
-        matches = [w for w in workflows if spec["keyword"] in Path(w["path"]).name.lower()]
+        # Cauta atat in numele fisierului, cat si in numele afisat de GitHub.
+        # GitHub poate avea un filename diferit fata de cel presupus in COMMANDS.
+        keyword = spec["keyword"].lower()
+        matches = [
+            w for w in workflows
+            if keyword in Path(w.get("path", "")).name.lower()
+            or keyword in (w.get("name") or "").lower()
+        ]
         if len(matches) == 1:
+            # Folosim ID-ul numeric returnat de GitHub, mai sigur decat filename-ul.
             finish(chat_id, trigger_workflow(matches[0]["id"], inputs), ok_text)
         elif matches:
-            names = ", ".join(Path(w["path"]).name for w in matches)
+            names = ", ".join(
+                f"{w.get('name') or Path(w.get('path', '')).name} [{Path(w.get('path', '')).name}]"
+                for w in matches
+            )
             send_telegram_message(chat_id, f"Pentru /{key} se potrivesc mai multe workflow-uri: {names}. "
-                                           f"Pune numele exact in COMMANDS din telegram_listener.py.")
+                                           f"Verifica keyword-ul din COMMANDS in telegram_listener.py.")
         else:
             names = ", ".join(Path(w["path"]).name for w in workflows) or "niciunul"
             send_telegram_message(chat_id, f"Nu gasesc workflow pentru /{key}. Workflow-uri existente: {names}")
