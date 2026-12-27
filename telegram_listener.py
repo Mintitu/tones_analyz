@@ -17,19 +17,19 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 #             caut in lista de workflow-uri unul al carui nume de fisier contine cuvantul.
 COMMANDS = {
     "signals":   {"files": ["1-Signals.yaml", "1-Signals.yml"], "keyword": "signals",
-                  "desc": "Semnale swing de azi (/signals backtest, /signals all)"},
+                  "desc": "Semnale swing azi (/signals backtest, /signals all)"},
     "analiza":   {"files": ["1.Analiza.yaml", "1.Analiza.yml"], "keyword": "analiza",
                   "desc": "Analiza portofoliului"},
     "drop": {"files": ["1.SP500-drop.yml", "1.SP500-drop.yaml"], "keyword": "drop",
-                  "desc": "Alerta scaderi mari S&P 500 (/signals backtest, /signals all)"},
+                  "desc": "Scaderi Mari S&P500 (/signals backtest, /signals all)"},
     "week":      {"files": ["2.Weekly.yaml", "2.Weekly.yml"], "keyword": "weekly",
-                  "desc": "Raportul saptamanal"},
+                  "desc": "Raport Saptamanal"},
     "dividende": {"files": ["3.Dividende.yaml", "3.Dividende.yml"], "keyword": "dividende",
-                  "desc": "Raport dividende"},
+                  "desc": "Raport Dividende"},
     "capital":   {"files": ["4.CapitalGain.yaml", "4.CapitalGain.yml"], "keyword": "capitalgain",
                   "desc": "Raport capital gain"},
     "email":     {"files": ["trimite_email.yaml", "trimite_email.yml"], "keyword": "email",
-                  "desc": "Trimite cele 3 fisiere pe email (/email adresa)"},
+                  "desc": "Trimite 3 fisiere pe email (/email adresa)"},
 }
 ALIASES = {"weekly": "week", "dividend": "dividende", "gain": "capital", "capitalgain": "capital",
            "capital_gain": "capital"}
