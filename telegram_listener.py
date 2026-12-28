@@ -18,20 +18,20 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 #   files   = numele exacte incercate pe rand (.github/workflows/); 'keyword' = rezerva: daca niciun nume nu exista,
 #             caut in lista de workflow-uri unul al carui nume de fisier contine cuvantul.
 COMMANDS = {
-    "signals":   {"files": ["1-Signals.yaml", "1-Signals.yml"], "keyword": "signals",
+    "signals":   {"files": ["1-Signals.yml", "1-Signals.yml"], "keyword": "signals",
                   "desc": "Semnale Swing (/signals backtest, /signals all)"},
-    "analiza":   {"files": ["1.Analiza.yaml", "1.Analiza.yml"], "keyword": "analiza",
+    "analiza":   {"files": ["1.Analiza.yml", "1.Analiza.yml"], "keyword": "analiza",
                   "desc": "Analiza Portofoliului"},
-    "drop":      {"files": ["1.SP500-drop.yaml", "1.SP500-drop.yml", "1.sp500-drop.yaml", "1.sp500-drop.yml"],
+    "drop":      {"files": ["1.SP500-drop.yml", "1.SP500-drop.yml", "1.sp500-drop.yml", "1.sp500-drop.yml"],
                   "keyword": "drop", "desc": "Scaderi Mari S&P500 + oportunitati swing"},
-    "week":      {"files": ["2.Weekly.yml", "2.Weekly.yml"], "keyword": "weekly",
+    "week":      {"files": ["2.Weekly.yaml", "2.Weekly.yml"], "keyword": "weekly",
                   "desc": "Raport Saptamanal"},
     "dividende": {"files": ["3.Dividende.yml", "3.Dividende.yml"], "keyword": "dividende",
                   "desc": "Raport Dividende"},
-    "capital":   {"files": ["4.CapitalGain.yml", "4.CapitalGain.yml"], "keyword": "capitalgain",
+    "capital":   {"files": ["4.CapitalGain.yaml", "4.CapitalGain.yml"], "keyword": "capitalgain",
                   "desc": "Raport Capital Gain"},
     "email":     {"files": ["trimite_email.yml", "trimite_email.yml"], "keyword": "email",
-                  "desc": "Trimite 3 fisiere pe email (/email adresa)"},
+                  "desc": "Trimite 4 fisiere pe email (/email adresa)"},
 }
 ALIASES = {"weekly": "week", "dividend": "dividende", "gain": "capital", "capitalgain": "capital",
            "capital_gain": "capital"}
@@ -252,7 +252,7 @@ def home():
         if not EMAIL_RE.match(destinatar):
             send_telegram_message(chat_id, "Adresa de email nu este valida. Exemplu: /email nume@domeniu.com")
         else:
-            send_telegram_message(chat_id, f"Trimit cele 3 fisiere pe email la {destinatar}...")
+            send_telegram_message(chat_id, f"Trimit cele 4 fisiere pe email la {destinatar}...")
             run_command(chat_id, "email", "Workflow-ul de email a pornit. Emailul ajunge in cateva minute.",
                         inputs={"destinatar": destinatar})
 

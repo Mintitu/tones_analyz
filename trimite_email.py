@@ -1,5 +1,6 @@
 """
-Trimite pe email cele 3 rapoarte (.md). Ruleaza in GitHub Actions (workflow-ul trimite_email.yml).
+Trimite pe email fisierele de raport DEJA existente in repo (nu genereaza nimic). Ruleaza in GitHub Actions
+(workflow-ul trimite_email.yaml). Implicit: CapitalGain.md, CapitalGainTG.txt, Dividende.md, DividendeTG.txt.
 
 Parola si adresele NU se scriu aici. Se pun in GitHub: Settings > Secrets and variables > Actions:
   EMAIL_SENDER   = adresa de pe care se trimite (ex. nume@yahoo.com)
@@ -10,13 +11,15 @@ import os
 import re
 import smtplib
 import ssl
+import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from email.message import EmailMessage
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-FISIERE = ["Analiza.md", "Dividende.md", "CapitalGain.md"]   # in ordinea din email
+FISIERE = [f.strip() for f in os.environ.get(
+    "FISIERE", "CapitalGain.md,CapitalGainTG.txt,Dividende.md,DividendeTG.txt").split(",") if f.strip()]
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))          # STARTTLS
 SMTP_BY_DOMAIN = {
@@ -47,6 +50,16 @@ def gaseste_fisier(nume):
     return max(candidati, key=lambda p: p.stat().st_mtime) if candidati else None
 
 
+def data_modificarii(p):
+    """Data ultimului commit care a atins fisierul (UTC), din istoricul git; None daca nu se poate afla."""
+    try:
+        out = subprocess.run(["git", "log", "-1", "--format=%cI", "--", str(p.relative_to(ROOT))], cwd=ROOT,
+                             capture_output=True, text=True, timeout=20).stdout.strip()
+        return datetime.fromisoformat(out).astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if out else None
+    except Exception:
+        return None
+
+
 def trimite(destinatar, fisiere, lipsa):
     sender = os.environ.get("EMAIL_SENDER", "").strip()
     password = os.environ.get("EMAIL_PASSWORD", "").replace(" ", "")
@@ -61,12 +74,16 @@ def trimite(destinatar, fisiere, lipsa):
     msg["Subject"] = f"Raport portofoliu XTB - {azi}"
     msg.set_content("Raport portofoliu. Fisiere atasate: " + ", ".join(p.name for p in fisiere)
                     + (". Lipsesc: " + ", ".join(lipsa) if lipsa else ""))
+    def linie(p):
+        d = data_modificarii(p)
+        return f"<li>{p.name}" + (f" (actualizat {d})" if d else "") + "</li>"
     msg.add_alternative(
         f"<h2>Raport portofoliu XTB</h2><p>Data trimiterii: {azi}</p>"
-        f"<p>Fisiere atasate:</p><ul>{''.join(f'<li>{p.name}</li>' for p in fisiere)}</ul>{nota}",
+        f"<p>Fisiere atasate:</p><ul>{''.join(linie(p) for p in fisiere)}</ul>{nota}",
         subtype="html")
     for p in fisiere:
-        msg.add_attachment(p.read_bytes(), maintype="text", subtype="markdown", filename=p.name)
+        subtype = "markdown" if p.suffix.lower() == ".md" else "plain"
+        msg.add_attachment(p.read_bytes(), maintype="text", subtype=subtype, filename=p.name)
 
     host = smtp_host(sender)
     try:
@@ -90,7 +107,7 @@ def main():
         p = gaseste_fisier(nume)
         (gasite if p else lipsa).append(p or nume)
     if not gasite:
-        esec("nu am gasit niciunul dintre " + ", ".join(FISIERE) + ". Scripturile de raport au rulat fara erori?")
+        esec("nu am gasit niciunul dintre " + ", ".join(FISIERE) + " in repo.")
 
     trimite(destinatar, gasite, lipsa)
     print(f"Email trimis la {destinatar} cu: " + ", ".join(p.name for p in gasite)
