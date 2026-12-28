@@ -1,5 +1,7 @@
 import os
 import re
+import threading
+import time
 from pathlib import Path
 
 import requests
@@ -17,24 +19,23 @@ EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
 #             caut in lista de workflow-uri unul al carui nume de fisier contine cuvantul.
 COMMANDS = {
     "signals":   {"files": ["1-Signals.yaml", "1-Signals.yml"], "keyword": "signals",
-                  "desc": "Semnale Swing (cu backtest,cu all)"},
+                  "desc": "Semnale Swing (/signals backtest, /signals all)"},
     "analiza":   {"files": ["1.Analiza.yaml", "1.Analiza.yml"], "keyword": "analiza",
                   "desc": "Analiza Portofoliului"},
-    "drop": {"files": ["1.SP500-drop.yml", "1.SP500-drop.yaml"], "keyword": "drop",
-                  "desc": "Scaderi Mari S&P500 (/drop backtest, /drop all)"},
-    "week":      {"files": ["2.Weekly.yaml", "2.Weekly.yml"], "keyword": "weekly",
+    "drop":      {"files": ["1.SP500-drop.yaml", "1.SP500-drop.yml", "1.sp500-drop.yaml", "1.sp500-drop.yml"],
+                  "keyword": "drop", "desc": "Scaderi Mari S&P500 + oportunitati swing"},
+    "week":      {"files": ["2.Weekly.yml", "2.Weekly.yml"], "keyword": "weekly",
                   "desc": "Raport Saptamanal"},
-    "dividende": {"files": ["3.Dividende.yaml", "3.Dividende.yml"], "keyword": "dividende",
+    "dividende": {"files": ["3.Dividende.yml", "3.Dividende.yml"], "keyword": "dividende",
                   "desc": "Raport Dividende"},
-    "capital":   {"files": ["4.CapitalGain.yaml", "4.CapitalGain.yml"], "keyword": "capitalgain",
+    "capital":   {"files": ["4.CapitalGain.yml", "4.CapitalGain.yml"], "keyword": "capitalgain",
                   "desc": "Raport Capital Gain"},
-    "email":     {"files": ["trimite_email.yaml", "trimite_email.yml"], "keyword": "email",
+    "email":     {"files": ["trimite_email.yml", "trimite_email.yml"], "keyword": "email",
                   "desc": "Trimite 3 fisiere pe email (/email adresa)"},
 }
 ALIASES = {"weekly": "week", "dividend": "dividende", "gain": "capital", "capitalgain": "capital",
            "capital_gain": "capital"}
 SIGNALS_MODES = {"": "scan", "scan": "scan", "backtest": "backtest", "all": "both", "toate": "both", "both": "both"}
-DROP_MODES = {"": "scan", "scan": "scan", "backtest": "backtest", "all": "both", "toate": "both", "both": "both"}
 
 GH_PAT = os.environ.get("GH_PAT", "").strip()
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -91,7 +92,7 @@ def _headers():
 
 
 def trigger_workflow(workflow, inputs=None):
-    """workflow = nume de fisier (ex. 1-Signals.yml) sau id numeric."""
+    """workflow = nume de fisier (ex. 1-Signals.yaml) sau id numeric."""
     url = f"https://api.github.com/repos/{GITHUB_USER}/{REPO_NAME}/actions/workflows/{workflow}/dispatches"
     body = {"ref": "main"}
     if inputs:
@@ -105,52 +106,104 @@ def list_workflows():
     return r.json().get("workflows", []) if r.ok else None
 
 
-def finish(chat_id, res, ok_text):
-    if res.status_code == 204:
-        send_telegram_message(chat_id, ok_text)
-    else:
-        extra = ""
-        if res.status_code == 422:
-            extra = "\n(Probabil workflow-ul nu are 'workflow_dispatch:' in fisierul .yml.)"
-        send_telegram_message(chat_id, f"Eroare GitHub {res.status_code}: {res.text[:300]}{extra}")
+def gh_error_text(res):
+    text = res.text[:300]
+    if res.status_code == 422 and "workflow_dispatch" in res.text:
+        text += "\n(Workflow-ul nu are 'workflow_dispatch:' in fisierul .yaml.)"
+    return f"Eroare GitHub {res.status_code}: {text}"
+
+
+def latest_run_id(workflow):
+    """Cel mai nou id de rulare (pornita manual) al workflow-ului; 0 daca nu exista sau nu se poate afla."""
+    try:
+        r = requests.get(f"https://api.github.com/repos/{GITHUB_USER}/{REPO_NAME}/actions/workflows/{workflow}/runs"
+                         f"?event=workflow_dispatch&per_page=1", headers=_headers(), timeout=20)
+        runs = r.json().get("workflow_runs", []) if r.ok else []
+        return runs[0]["id"] if runs else 0
+    except Exception:
+        return 0
+
+
+def confirm_run(chat_id, workflow, name, before_id):
+    """Dupa pornire: verifica ca a aparut cu adevarat o rulare noua si trimite linkul (sau un avertisment)."""
+    try:
+        for _ in range(5):
+            time.sleep(5)
+            r = requests.get(f"https://api.github.com/repos/{GITHUB_USER}/{REPO_NAME}/actions/workflows/{workflow}/runs"
+                             f"?event=workflow_dispatch&per_page=3", headers=_headers(), timeout=20)
+            runs = [x for x in (r.json().get("workflow_runs", []) if r.ok else []) if x["id"] > before_id]
+            if runs:
+                send_telegram_message(chat_id, f"Rulare pornita ({name}): {runs[0]['html_url']}")
+                return
+        send_telegram_message(chat_id, f"GitHub a acceptat comanda, dar nu vad nicio rulare noua pentru {name} dupa 25 s. "
+                                       f"Verifica fila Actions (workflow-ul poate avea o eroare de configurare).")
+    except Exception:
+        print("Nu am putut confirma rularea.")
+
+
+def start_workflow(chat_id, workflow, name, ok_text, inputs, note=""):
+    """Trimite comanda de pornire; la succes lanseaza in fundal verificarea ca rularea chiar a aparut."""
+    before = latest_run_id(workflow)
+    res = trigger_workflow(workflow, inputs)
+    print(f"GitHub API ({name}) status: {res.status_code}")
+    if res.status_code != 204:
+        send_telegram_message(chat_id, gh_error_text(res))
+        return
+    send_telegram_message(chat_id, f"{ok_text} ({name}){note}")
+    threading.Thread(target=confirm_run, args=(chat_id, workflow, name, before), daemon=True).start()
+
+
+def pick_workflows(workflows, spec):
+    """Workflow-urile care se potrivesc comenzii: intai numele exacte (in ordinea din spec), apoi cuvantul-cheie."""
+    exact = []
+    for want in spec["files"]:                                  # potrivire exacta, apoi fara diferente de litere
+        for w in workflows:
+            if Path(w["path"]).name == want and w not in exact:
+                exact.append(w)
+    for want in spec["files"]:
+        for w in workflows:
+            if Path(w["path"]).name.lower() == want.lower() and w not in exact:
+                exact.append(w)
+    others = [w for w in workflows if spec["keyword"] in Path(w["path"]).name.lower() and w not in exact]
+    return exact + others
 
 
 def run_command(chat_id, key, ok_text, inputs=None):
-    """Porneste workflow-ul comenzii: intai numele exacte, apoi cautare dupa cuvant in lista de workflow-uri."""
+    """Gaseste workflow-ul comenzii in lista din repo (rezistent la litere mari/mici, .yml/.yaml, duplicate),
+    verifica ca e activ si il porneste."""
     spec = COMMANDS[key]
     try:
-        for name in spec["files"]:
-            res = trigger_workflow(name, inputs)
-            print(f"GitHub API ({name}) status: {res.status_code}")
-            if res.status_code != 404:
-                finish(chat_id, res, ok_text)
-                return
         workflows = list_workflows()
-        if workflows is None:
+        if workflows is None:                                   # lista indisponibila: incerc numele pe rand
+            for name in spec["files"]:
+                res = trigger_workflow(name, inputs)
+                print(f"GitHub API ({name}) status: {res.status_code}")
+                if res.status_code != 404:
+                    if res.status_code == 204:
+                        send_telegram_message(chat_id, f"{ok_text} ({name})")
+                    else:
+                        send_telegram_message(chat_id, gh_error_text(res))
+                    return
             send_telegram_message(chat_id, f"Nu gasesc workflow-ul pentru /{key} si nu pot lista workflow-urile "
-                                           f"(verifica GH_PAT).")
+                                           f"(verifica GH_PAT: Actions Read and write).")
             return
-        # Cauta atat in numele fisierului, cat si in numele afisat de GitHub.
-        # GitHub poate avea un filename diferit fata de cel presupus in COMMANDS.
-        keyword = spec["keyword"].lower()
-        matches = [
-            w for w in workflows
-            if keyword in Path(w.get("path", "")).name.lower()
-            or keyword in (w.get("name") or "").lower()
-        ]
-        if len(matches) == 1:
-            # Folosim ID-ul numeric returnat de GitHub, mai sigur decat filename-ul.
-            finish(chat_id, trigger_workflow(matches[0]["id"], inputs), ok_text)
-        elif matches:
-            names = ", ".join(
-                f"{w.get('name') or Path(w.get('path', '')).name} [{Path(w.get('path', '')).name}]"
-                for w in matches
-            )
-            send_telegram_message(chat_id, f"Pentru /{key} se potrivesc mai multe workflow-uri: {names}. "
-                                           f"Verifica keyword-ul din COMMANDS in telegram_listener.py.")
-        else:
+
+        matches = pick_workflows(workflows, spec)
+        if not matches:
             names = ", ".join(Path(w["path"]).name for w in workflows) or "niciunul"
             send_telegram_message(chat_id, f"Nu gasesc workflow pentru /{key}. Workflow-uri existente: {names}")
+            return
+        target = matches[0]
+        tname = Path(target["path"]).name
+        if target.get("state", "active") != "active":
+            send_telegram_message(chat_id, f"Workflow-ul {tname} este dezactivat (stare: {target.get('state')}). "
+                                           f"Activeaza-l din fila Actions (butonul 'Enable workflow') si incearca din nou.")
+            return
+        note = ""
+        if len(matches) > 1:
+            others = ", ".join(Path(w["path"]).name for w in matches[1:])
+            note = f"\nAtentie: mai exista si {others}. Sterge-l pe cel vechi din .github/workflows/."
+        start_workflow(chat_id, target["id"], tname, ok_text, inputs, note)
     except Exception:
         send_telegram_message(chat_id, "Eroare la conectarea cu GitHub.")
 
